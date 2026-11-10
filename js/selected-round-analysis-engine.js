@@ -199,7 +199,7 @@
 
   function renderCompList(list){
     if(!list.length)return '<div class="sra-empty">2회 이상 함께 출현한 조합이 없습니다.</div>';
-    return list.slice(0,15).map(x=>`<div class="sra-combo-row"><div class="sra-balls">${x.nums.map(n=>ball(n)).join('')}</div><span>${x.count}회 · ${x.rate}%</span></div>`).join('');
+    return `<div class="sra-note">2회 이상 출현한 전체 ${list.length}개 조합</div>`+list.map(x=>`<div class="sra-combo-row"><div class="sra-balls">${x.nums.map(n=>ball(n)).join('')}</div><span>${x.count}회 · ${x.rate}%</span></div>`).join('');
   }
 
   function renderFlow(list){
