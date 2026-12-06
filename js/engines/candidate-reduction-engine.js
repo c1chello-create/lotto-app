@@ -2,7 +2,7 @@
   'use strict';
 
   const cache = new Map();
-  const WEIGHTS = Object.freeze({companion:0.30,pattern:0.25,trend:0.10,structure:0.10,learning:0.10,replay:0.10,flow:0.05});
+  const WEIGHTS = Object.freeze({companion:0.30,pattern:0.25,trend:0.10,structure:0.05,learning:0.10,replay:0.15,flow:0.05});
 
   const clean = nums => [...new Set((nums||[])
     .map(Number)
