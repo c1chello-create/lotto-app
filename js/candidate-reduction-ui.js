@@ -54,7 +54,7 @@
         <div class="candidate-result-score"><b>${best.total.toFixed(1)}</b><span>후보 압축점수</span><em>${scopeText} · ${result.includeBonus?'보너스 포함':'보너스 제외'}</em></div>
       </div>
       <div class="candidate-score-grid">
-        ${[['companion','동반번호',30,'15개 번호쌍의 동반출현'],['pattern','Pattern',25,'번호쌍 연결 범위와 균형'],['trend','Trend',10,'최근 50회 출현 흐름'],['structure','Structure',10,'홀짝·번호대·합계 구조'],['learning','Learning',10,'과거 3개 이상 일치 이력'],['replay','Replay',10,'과거 3·4개 이상 재현 이력'],['flow','Flow',5,'최근 대비 전체 3개 이상 일치 흐름']].map(([key,label,weight,note])=>scoreMetric(label,best.components[key],weight,note)).join('')}
+        ${[['companion','동반번호',30,'15개 번호쌍의 동반출현'],['pattern','Pattern',25,'번호쌍 연결 범위와 균형'],['trend','Trend',10,'최근 50회 출현 흐름'],['structure','Structure',5,'홀짝·번호대·합계 구조'],['learning','Learning',10,'과거 3개 이상 일치 이력'],['replay','Replay',15,'과거 3·4개 이상 재현 이력'],['flow','Flow',5,'최근 대비 전체 3개 이상 일치 흐름']].map(([key,label,weight,note])=>scoreMetric(label,best.components[key],weight,note)).join('')}
       </div>
       <div class="dashboard-change">
         <span class="dashboard-tag good">선정 ${best.nums.join('·')}</span>
