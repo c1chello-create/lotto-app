@@ -320,7 +320,13 @@ function renderRankedCombos(data){
   document.addEventListener('click',e=>{if(e.target.closest('#analyzeBtn')||e.target.closest('#candidatePool25Card'))setTimeout(render,0)});
   global.addEventListener('combo:legacy-ready',()=>setTimeout(render,0));
   const oldRenderAll=global.ComboUI&&global.ComboUI.renderAll;
-  if(oldRenderAll&&!global.__pool25ComboUIWrapped){global.__pool25ComboUIWrapped=true;global.ComboUI.renderAll=function(){const r=oldRenderAll.apply(this,arguments);setTimeout(render,0);return r;}}
+  if(oldRenderAll&&!global.__pool25ComboUIWrapped){
+    const descriptor=Object.getOwnPropertyDescriptor(global.ComboUI,"renderAll");
+    if(descriptor && descriptor.writable){
+      global.ComboUI.renderAll=function(){const r=oldRenderAll.apply(this,arguments);setTimeout(render,0);return r;};
+      global.__pool25ComboUIWrapped=true;
+    }
+  }
   setTimeout(render,250);
 })(window);
 
