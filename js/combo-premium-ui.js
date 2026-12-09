@@ -135,15 +135,54 @@ function renderRankedCombos(data){
     const score=clamp(details.reduce((s,x)=>s+x.score,0)/(details.length||1));
     return {score,label:'Optimizer local score',details,mode:'optimizer-local',sourceRows:rows.length};
   }
+  // Optimizer-only companion index. Rebuilt once per run/diagnosis.
+  const evalWeights={companion:.24,frequency:.18,continuity:.12,pattern:.16,replay:.12,flow:.10,dream:.08};
+  const companionWeights={2:.40,3:.35,4:.25};
+  let companionIndex=null;
+  function subsets(a,k,visit,start=0,pick=[]){
+    if(pick.length===k){visit(pick);return;}
+    for(let i=start;i<=a.length-(k-pick.length);i++)subsets(a,k,visit,i+1,[...pick,a[i]]);
+  }
+  function buildCompanionIndex(){
+    const rows=optimizerRows();
+    if(!rows.length)throw Error('동반성 평가에 필요한 회차 데이터가 없습니다.');
+    const bonus=typeof includeBonus==='function'?includeBonus():false;
+    const maps={2:new Map(),3:new Map(),4:new Map()}, maxima={2:0,3:0,4:0};
+    for(const row of rows){
+      const nums=clean([...(row.numbers||[]),...(bonus?[row.bonus]:[])]);
+      for(const k of [2,3,4])subsets(nums,k,a=>{const key=a.join(',');const v=(maps[k].get(key)||0)+1;maps[k].set(key,v);maxima[k]=Math.max(maxima[k],v);});
+    }
+    return {maps,maxima,bonus,rows:rows.length};
+  }
+  function correctedConsensus(nums,original){
+    if(!original||original.mode!=='weight-only'||!Array.isArray(original.details)||original.details.length!==nums.length)throw Error('7항목 Consensus 계산 결과를 사용할 수 없습니다. 기존 6항목 보조 계산으로 대체하지 않습니다.');
+    const idx=companionIndex;
+    const details=nums.map(n=>{
+      const old=original.details.find(x=>Number(x.number)===n);
+      if(!old?.scores||Object.keys(evalWeights).some(k=>!Number.isFinite(Number(old.scores[k]))))throw Error('Consensus 세부 원점수가 누락되었습니다.');
+      const groups=[2,3,4].map(k=>{
+        const combinations=[];subsets(nums.filter(x=>x!==n),k-1,a=>{const group=clean([n,...a]);combinations.push({nums:group,count:idx.maps[k].get(group.join(','))||0});});
+        const average=combinations.reduce((sum,x)=>sum+x.count,0)/(combinations.length||1);
+        return {k,average,max:idx.maxima[k],score:idx.maxima[k]?average/idx.maxima[k]*100:0,combinations};
+      });
+      const companion=clamp(groups.reduce((sum,g)=>sum+g.score*companionWeights[g.k],0));
+      const scores={...old.scores,companion};
+      const supporters=Object.keys(evalWeights).filter(k=>scores[k]>=60);
+      const weighted=Object.keys(evalWeights).reduce((sum,k)=>sum+scores[k]*evalWeights[k],0);
+      return {...old,scores,supporters,score:clamp(weighted+Math.max(0,supporters.length-2)*2.5),companionEvidence:{groups,bonus:idx.bonus,rows:idx.rows}};
+    });
+    const engineScores={};for(const k of Object.keys(evalWeights))engineScores[k]=clamp(details.reduce((sum,d)=>sum+d.scores[k],0)/details.length);
+    const score=clamp(details.reduce((sum,d)=>sum+d.score,0)/details.length);
+    return {...original,details,engineScores,score,agreement:Math.round(details.reduce((sum,d)=>sum+d.supporters.length,0)/details.length*10)/10,agreementCount:Object.values(engineScores).filter(v=>v>=60).length,engineCount:7,label:score>=85?'매우 높은 합의':score>=72?'높은 합의':score>=58?'보통 합의':score>=42?'낮은 합의':'매우 낮은 합의',optimizerCompanion:'v1'};
+  }
+
   function evaluate(nums,data,target){
     const normalized=clean(nums), key=keyOf(normalized);
     const cacheKey=`${target}|${key}`;
     if(state.cache.has(cacheKey))return state.cache.get(cacheKey);
     let consensus=null;
     try{consensus=global.ConsensusEngine&&global.ConsensusEngine.scoreCombo(normalized,data);}catch(e){console.warn('Optimizer consensus score error',e);}
-    const engineDetails=consensus&&Array.isArray(consensus.details)?consensus.details:[];
-    const degenerate=!engineDetails.length||engineDetails.every(x=>clamp(x.score)===6)||(!global.ComboLegacy&&engineDetails.every(x=>clamp(x.score)<=10));
-    if(degenerate)consensus=optimizerFallbackScore(normalized,data);
+    consensus=correctedConsensus(normalized,consensus);
     const details=(consensus&&Array.isArray(consensus.details)?consensus.details:normalized.map(n=>({number:n,score:0,supporters:[]})))
       .map(x=>({number:Number(x.number),score:clamp(x.score),supporters:x.supporters||[]}))
       .sort((a,b)=>a.number-b.number);
@@ -262,6 +301,7 @@ function renderRankedCombos(data){
     state.running=true;state.target=target;state.maxReplace=maxReplace;state.cache.clear();
     const btn=document.getElementById('scoreOptimizerRun');if(btn){btn.disabled=true;btn.textContent='탐색 중...';}
     try{
+      companionIndex=buildCompanionIndex();
       const data=companionData();
       const original={...evaluate(base,data,target),replaceCount:0,out:[],in:[]};
       setProgress(activePool()?'1개 교체: 25개 후보풀 안에서 전체 탐색 중...':'1개 교체 후보를 전체 탐색하고 있습니다...');
@@ -311,7 +351,7 @@ function renderRankedCombos(data){
     const applyBtn=e.target.closest('[data-opt-apply]');
     if(applyBtn)apply(applyBtn.getAttribute('data-opt-apply'));
   });
-  global.ScoreOptimizerPreview=Object.freeze({run,apply,shell,diagnose:()=>{const nums=selected();if(nums.length!==6)throw Error("분석번호 6개를 먼저 분석해 주세요.");if(state.running)throw Error("최적화 완료 후 진단해 주세요.");state.cache.clear();return evaluate(nums,companionData(),Number(document.getElementById("scoreOptTarget")?.value||70));},getState:()=>({...state})});
+  global.ScoreOptimizerPreview=Object.freeze({run,apply,shell,diagnose:()=>{const nums=selected();if(nums.length!==6)throw Error("분석번호 6개를 먼저 분석해 주세요.");if(state.running)throw Error("최적화 완료 후 진단해 주세요.");state.cache.clear();companionIndex=buildCompanionIndex();return evaluate(nums,companionData(),Number(document.getElementById("scoreOptTarget")?.value||70));},getState:()=>({...state})});
 })(window);
 
 /* v1.9.5 Candidate Pool 25 dedicated analysis render bridge */
@@ -365,7 +405,7 @@ function renderRankedCombos(data){
   if(payload.chosen)entries.push(['대표 최적해',payload.chosen]);
   let html='<section class="combo-card" style="padding:12px"><b>🔬 최적해 번호교체 실제 점수 진단</b><p class="combo-guide">랭킹 카드의 Classic AI Score와는 별도의 최적화 점수입니다. 표의 점수 칸을 누르면 해당 번호의 계산 항목과 과거 동반 조합을 볼 수 있습니다. 아래 출현 이력은 참고자료이며 해당 항목의 직접 산출근거와 구분됩니다.</p>';
   entries.forEach(([label,e],idx)=>{
-   const source=e.consensus?.mode==='optimizer-local'?'보조 계산 (Optimizer Local)':e.consensus?.mode==='weight-only'?'Consensus (7항목)':'계산 경로 미확인';
+   const source=e.consensus?.mode==='optimizer-local'?'보조 계산 (Optimizer Local)':e.consensus?.mode==='weight-only'?'Consensus (7항목 · Companion 개선)':'계산 경로 미확인';
    html+=`<div style="margin-top:12px"><b>${label}</b><p class="combo-guide">${e.nums.join(' · ')} · ${escapeHtml(source)} · 최저 ${e.min} · 평균 ${e.avg} · 조합 ${e.combo}</p><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px">`;
    for(const d of e.details){html+=`<button type="button" data-diag="${idx}:${d.number}" style="border:1px solid #cbd5e1;border-radius:9px;padding:10px 3px;background:transparent"><b>${d.number}번</b><div>${d.score}점</div><small>상세 보기 ›</small></button>`;}
    html+='</div></div>';
@@ -390,6 +430,10 @@ function renderRankedCombos(data){
    if(c.mode==='weight-only'){const supporters=d.supporters||[];const bonus=Math.max(0,supporters.length-2)*2.5;html+=`<p class="combo-guide">60점 이상 신호 ${supporters.length}개 (${escapeHtml(supporters.join(', ')||'없음')}) · 합의 보너스 ${bonus}점 · 반올림 후 ${d.score}점</p>`;}
    else html+='<p class="combo-guide">보조 계산 경로: 위 6개 항목 가중합을 반올림한 점수입니다. Dream 값은 보조 산식에서 다른 신호로 계산됩니다.</p>';
   }else html+='<p class="combo-guide">현재 저장된 결과에는 항목별 세부점수가 없습니다. 최적화 재실행 후 확인해 주세요.</p>';
+  if(d?.companionEvidence){const ev=d.companionEvidence;
+   html+=`<p class="combo-guide"><b>Companion 직접 산출근거</b> · 전체 ${ev.rows}회 · 보너스 ${ev.bonus?'포함':'제외'} · 현재 평가 조합 내부만 사용</p>`;
+   for(const g of ev.groups){html+=`<details><summary>${g.k}개 조합 · ${g.score.toFixed(2)}점 × ${g.k===2?40:g.k===3?35:25}%</summary><p class="combo-guide">평균 ${g.average.toFixed(2)}회 / 전체 동일 크기 최대 ${g.max}회</p>${g.combinations.map(x=>`<div>${x.nums.join(' · ')} — ${x.count}회</div>`).join('')}</details>`;}
+  }
   html+='<p class="combo-guide"><b>과거 동반 패턴 (참고 출현이력)</b> · 아래 조합은 출현횟수 기준이며 Consensus 점수의 직접 근거를 뜻하지 않습니다.</p>';
   for(const k of [2,3,4]){
    const list=chosenRows(n,k);
